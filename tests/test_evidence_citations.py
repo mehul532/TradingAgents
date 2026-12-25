@@ -171,6 +171,19 @@ def test_saying_that_something_is_not_disclosed_needs_no_source():
     assert result.unsupported_high_materiality_claims == 0
 
 
+def test_an_absence_that_cites_an_unknown_source_is_reported():
+    finding = OperationalFinding(
+        finding="Backlog is not disclosed.",
+        claim_category="backlog_and_demand",
+        disclosure_status="Not disclosed",
+        citation_ids=["EVID-INVENTED"],
+    )
+    result = validate_citations(
+        [], [finding_to_claim(finding)], ticker="TEST", analysis_date=date(2024, 3, 31)
+    )
+    assert [issue.code for issue in result.issues] == ["missing_citation"]
+
+
 def test_a_number_marked_as_not_disclosed_still_needs_a_source():
     finding = OperationalFinding(
         finding="Backlog fell to $9 billion.",

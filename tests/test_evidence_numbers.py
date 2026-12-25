@@ -79,6 +79,18 @@ def test_a_number_that_the_source_does_not_hold_is_flagged(finding):
 
 
 @pytest.mark.parametrize(
+    ("finding", "excerpt"),
+    [
+        ("Utilization rose 40%.", "We operate 40 factories."),
+        ("Backlog was $1 billion.", "Backlog was $1.4 billion."),
+    ],
+)
+def test_a_percentage_and_a_coarse_rounding_do_not_pass(finding, excerpt):
+    claim, _ = _check(finding, excerpt)
+    assert claim.support_status == "unverified_number"
+
+
+@pytest.mark.parametrize(
     ("value", "status"),
     [(9.04, "supported"), ("9.04", "supported"), (90, "unverified_number"), ("90", "unverified_number")],
 )
