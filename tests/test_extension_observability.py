@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from tradingagents.observability import (
     LocalJSONLTracer,
@@ -128,3 +129,25 @@ def test_redaction_keeps_what_is_not_a_secret(tmp_path):
     message = "404 for url: https://api.example.com/v1?symbol=IBM&keyword=backlog (max_tokens=500)"
     tracer.callback.on_tool_error(RuntimeError(message), run_id="tool-1")
     assert json.loads((tmp_path / "trace.jsonl").read_text())["error_message"] == message
+
+
+@pytest.mark.parametrize("name_field", ["model_name", "model"])
+def test_calls_are_recorded_and_priced_under_the_model_that_ran(tmp_path, name_field):
+    pricing = {
+        "test-model": {"input_per_million": 1, "output_per_million": 1},
+        "deep-model": {"input_per_million": 10, "output_per_million": 10},
+    }
+    tracer = LocalJSONLTracer(
+        tmp_path / "trace.jsonl", config=_config(tmp_path, observability_pricing=pricing)
+    )
+    message = AIMessage(
+        "", usage_metadata={"input_tokens": 500_000, "output_tokens": 500_000, "total_tokens": 1_000_000}
+    )
+    response = SimpleNamespace(generations=[[SimpleNamespace(message=message)]])
+    tracer.callback.on_llm_start({}, ["p"], run_id="1", invocation_params={name_field: "deep-model"})
+    tracer.callback.on_llm_start({}, ["p"], run_id="2")
+    tracer.callback.on_llm_end(response, run_id="1")
+    tracer.callback.on_llm_end(response, run_id="2")
+    records = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()]
+    assert [r["model_identifier"] for r in records[:2]] == ["deep-model", "test-model"]
+    assert [r["estimated_cost"] for r in records[2:]] == [10, 1]
