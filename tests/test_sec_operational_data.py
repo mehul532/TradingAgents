@@ -83,3 +83,24 @@ def test_every_topic_found_in_one_filing_reaches_the_analyst(monkeypatch):
     records = json.loads(get_sec_operational_evidence("TEST", "2024-03-31"))["evidence_records"]
     assert len(records) == 1
     assert [c for c in _CATEGORY_TERMS if c not in records[0]["short_excerpt"]] == []
+
+
+def test_a_run_of_8ks_does_not_crowd_out_the_annual_and_quarterly_report():
+    filings = [(f"2024-03-{day:02d}", "8-K") for day in range(28, 20, -1)]
+    filings += [("2024-02-20", "10-K"), ("2023-11-01", "10-Q"), ("2023-08-01", "10-Q")]
+    recent = {
+        "accessionNumber": [f"0000001234-24-{n:06d}" for n in range(len(filings))],
+        "filingDate": [filed for filed, _ in filings],
+        "reportDate": [filed for filed, _ in filings],
+        "form": [form for _, form in filings],
+        "primaryDocument": ["document.htm"] * len(filings),
+    }
+    chosen = _recent_filings({"filings": {"recent": recent}}, date(2024, 3, 31), limit=4)
+    assert [(row["filingDate"], row["form"]) for row in chosen] == [
+        ("2024-03-28", "8-K"),
+        ("2024-03-27", "8-K"),
+        ("2024-02-20", "10-K"),
+        ("2023-11-01", "10-Q"),
+    ]
+    only = _recent_filings({"filings": {"recent": recent}}, date(2024, 3, 31), limit=1)
+    assert [row["form"] for row in only] == ["10-K"]

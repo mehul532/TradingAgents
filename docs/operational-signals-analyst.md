@@ -64,9 +64,9 @@ export TRADINGAGENTS_SEC_USER_AGENT="Your Name your-email@example.com"
 `None`; `TRADINGAGENTS_OPERATIONAL_FIXTURE_PATH` may point offline mode at a
 compatible local synthetic dataset.
 
-The provider resolves the ticker through SEC company metadata, selects recent
-10-K, 10-Q, and 8-K filings whose filing date is on or before the analysis date,
-and extracts short keyword-matched operational passages. It does not infer a
+The provider resolves the ticker through SEC company metadata. Among filings dated on
+or before the analysis date, it takes the latest 10-K and 10-Q, then the newest other
+10-K, 10-Q, and 8-K filings, and extracts short keyword-matched operational passages. It does not infer a
 number or claim that a filing does not state.
 
 Only the recent filing index is currently inspected; older filing-index pages

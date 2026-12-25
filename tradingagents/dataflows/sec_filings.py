@@ -131,9 +131,14 @@ def _recent_filings(
         if filing_date > analysis_date or not row["primaryDocument"]:
             continue
         rows.append(row)
-        if len(rows) >= limit:
-            break
-    return rows
+    # Big companies file many 8-Ks between reports, and backlog, capacity and concentration
+    # are in the reports. So the latest 10-K and 10-Q come first.
+    reports = [
+        next((row for row in rows if row["form"] == form), None) for form in ("10-K", "10-Q")
+    ]
+    chosen = [row for row in reports if row]
+    chosen += [row for row in rows if row not in chosen]
+    return sorted(chosen[:limit], key=lambda row: row["filingDate"], reverse=True)
 
 
 def _filing_text(url: str) -> str:
