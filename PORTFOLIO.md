@@ -34,11 +34,13 @@ The detailed baseline is in `docs/extension-audit.md`.
   writer, and checkpoint signature.
 - A source-owned `EvidenceRecord` and `ClaimRecord` model with stable IDs,
   duplicate consolidation, point-in-time validation, URL/unit/ticker/company
-  checks, conflict detection, unsupported-claim labels, and Sources rendering.
+  checks, a check that each number in a claim is in the cited source, conflict
+  detection, unsupported-claim labels, and Sources rendering.
 - SEC filing retrieval through the existing vendor router, plus a fully
   synthetic offline provider for deterministic tests and demos.
 - A reproducible `evaluations` package that writes JSON, CSV, and Markdown and
-  compares the legacy analyst set with operational/citation variants.
+  shows what citation validation changes: of eight synthetic claims, four are
+  faulty, and without validation the report prints all four with no warning.
 - Disabled, local JSONL, and optional LangSmith tracing modes with redaction,
   hashing, rotation, provider-metadata handling, and explicit cost-estimation
   limits.
@@ -90,9 +92,12 @@ hardening, not repackaging or renaming upstream work.
   implemented.
 - Existing analysts are report-compatible with the Sources renderer, but they
   do not yet emit the new claim/evidence schema.
-- Free-text fallback cannot safely preserve detailed operational findings, so it
-  emits only a conservative conclusion.
+- When a model returns free text instead of the schema, that text is kept only as
+  the unchecked conclusion, and no findings are taken from it.
 - Local callback metadata depends on what each LangChain provider exposes.
+- The validator compares numbers, not meaning. A right number on the wrong metric
+  or period passes, and so does a sentence that reverses its source.
+- The analyst's overall signal and conclusion are free text and are not checked.
 - Synthetic evaluation verifies engineering behavior, not live retrieval
   quality or financial outcomes.
 

@@ -113,9 +113,15 @@ TRADINGAGENTS_STRICT_TEMPORAL_GROUNDING=true
 `CitationValidationResult`. The LLM receives only deterministic evidence IDs;
 it does not create or edit source records.
 
+The validator checks that a cited source exists, belongs to the company, was public by
+the analysis date and has a URL, and that every number in the claim is in the cited
+evidence. It does not check whether a number belongs to the right metric, period or
+direction, or whether the sentence follows from its source. The overall signal and the
+conclusion are not checked at all, and the report says so.
+
 Reports use inline IDs such as `[EVID-2F4A...]` and end with a deduplicated
 Sources section. Invalid, missing, future-dated, wrong-company, or conflicting
-support is labeled in the report and retained in machine-readable validation
+support, and a number that the source does not hold, is labeled in the report and retained in machine-readable validation
 state.
 
 The following optional graph-state keys are added:

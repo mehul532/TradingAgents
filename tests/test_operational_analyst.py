@@ -11,6 +11,7 @@ from tradingagents.agents.analysts.operational_signals_analyst import (
 )
 from tradingagents.agents.researchers.bull_researcher import create_bull_researcher
 from tradingagents.agents.schemas import OperationalAssessment, PortfolioRating
+from tradingagents.dataflows.config import set_config
 from tradingagents.graph.analyst_execution import build_analyst_execution_plan
 from tradingagents.graph.propagation import Propagator
 from tradingagents.graph.trading_graph import TradingAgentsGraph
@@ -185,3 +186,43 @@ def test_operational_report_is_in_downstream_researcher_context():
     node(state)
     prompt = llm.invoke.call_args.args[0]
     assert "CITED OPERATIONAL REPORT [EVID-123]" in prompt
+
+
+def _run_with_validation(enabled):
+    payload = _valid_payload()
+    structured = MagicMock()
+    structured.invoke.return_value = OperationalAssessment(
+        overall_operational_signal="Backlog is a positive demand indicator.",
+        signal_rating=PortfolioRating.HOLD,
+        confidence_level="low",
+        backlog_and_demand_findings=[
+            {
+                "finding": "The company reported backlog.",
+                "claim_category": "backlog_and_demand",
+                "disclosure_status": "Reported",
+                "citation_ids": ["EVID-INVENTED"],
+            }
+        ],
+        analyst_conclusion="Backlog supports demand visibility.",
+    )
+    llm = MagicMock()
+    llm.with_structured_output.return_value = structured
+    messages = [
+        ToolMessage(
+            content=json.dumps(payload), tool_call_id="t", name="get_operational_evidence"
+        )
+    ]
+    set_config({"citation_validation_enabled": enabled})
+    try:
+        return create_operational_signals_analyst(llm)(_state(messages))["operational_report"]
+    finally:
+        set_config({"citation_validation_enabled": True})
+
+
+def test_the_report_says_what_was_and_was_not_checked():
+    checked = _run_with_validation(True)
+    assert "- **Valid:** False" in checked
+    assert "are the model's own words and are not checked" in checked
+    unchecked = _run_with_validation(False)
+    assert "- **Valid:** not checked, because citation validation is off" in unchecked
+    assert "Valid:** True" not in unchecked
