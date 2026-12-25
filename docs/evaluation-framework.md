@@ -1,7 +1,9 @@
 # Evaluation Framework
 
-The fork-specific `evaluations` package measures research quality, evidence
-integrity, and system behavior. It does not score investment profitability.
+The fork-specific `evaluations` package tests the claim checker and the report on
+synthetic cases. The fixtures hold both the evidence and the claims, so no analyst
+or model runs, and the numbers say nothing about how good an analyst's research is.
+Investment profitability is not scored either.
 
 ## Offline smoke command
 
@@ -14,6 +16,10 @@ The smoke configuration compares:
 1. existing analysts without the operational extension;
 2. the Operational Signals Analyst with citation validation disabled;
 3. the Operational Signals Analyst with citation validation enabled.
+
+The first has no operational report, so its evidence metrics are `n/a`. The second
+and third differ in `unlabelled_problem_claims`: of the eight fixture claims, four
+are faulty, and without validation the report prints all four with no warning.
 
 `smoke.yaml` uses JSON syntax because JSON is a strict subset of YAML. This
 keeps the harness dependency-free while preserving the requested `.yaml`
@@ -41,6 +47,7 @@ Cases cover:
 - no disclosed backlog;
 - customer concentration and capacity expansion;
 - conflicting source values for one reporting period;
+- a claim with a number that its source does not hold;
 - a source published after the analysis date;
 - wrong-company/ticker evidence and a missing URL;
 - provider failure;
@@ -50,18 +57,15 @@ Cases cover:
 
 `evaluations/metrics.py` computes:
 
-- structured-output validity;
+- faulty claims that the report prints without a label;
 - citation coverage and citation existence;
 - temporal validity and look-ahead violation count;
 - unsupported high-materiality claim count;
 - ticker identity correctness;
 - duplicate evidence rate;
 - missing-data disclosure rate;
-- offline pipeline completion;
-- configured analyst inclusion;
 - tool-failure handling;
-- checkpoint thread-ID compatibility;
-- generated output-file validity.
+- checkpoint thread-ID compatibility.
 
 The fixture runner exercises the real Pydantic schemas and deterministic
 citation validator. `checkpoint_resume_compatibility` checks stable thread IDs

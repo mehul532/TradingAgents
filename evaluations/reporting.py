@@ -41,12 +41,16 @@ def write_results(
     lines.append("| Variant | " + " | ".join(metric_names) + " |")
     lines.append("|---|" + "---:|" * len(metric_names))
     for variant, metrics in summaries.items():
-        values = [f"{metrics[name]:.4f}" for name in metric_names]
+        values = [
+            "n/a" if metrics[name] is None else f"{metrics[name]:.4f}" for name in metric_names
+        ]
         lines.append(f"| {variant} | " + " | ".join(values) + " |")
     lines.extend(["", "## Scope and interpretation", ""])
     lines.extend(
         [
-            "- Deterministic metrics are calculated from committed fixture records.",
+            "- The fixtures hold both the evidence and the claims. No analyst or model runs, so the numbers describe the checker and the report, not an analyst.",
+            "- `n/a` means that the variant has no operational report to score.",
+            "- `unlabelled_problem_claims` counts faulty claims that the report prints without a warning.",
             "- Model-assisted metrics are absent unless an evaluator provider is explicitly supplied.",
             "- A lower duplicate-evidence rate is generally preferable; conflict and look-ahead cases are intentionally adversarial.",
             "- These results do not measure or imply investment profitability.",
