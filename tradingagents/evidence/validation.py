@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .models import (
+    MAX_EXCERPT_CHARS,
     CitationValidationResult,
     ClaimRecord,
     DisclosureStatus,
@@ -106,7 +107,7 @@ def consolidate_evidence(records: list[EvidenceRecord]) -> list[EvidenceRecord]:
             for text in (current.short_excerpt, record.short_excerpt)
             if text
         ]
-        current.short_excerpt = " / ".join(dict.fromkeys(excerpts))[:500]
+        current.short_excerpt = " / ".join(dict.fromkeys(excerpts))[:MAX_EXCERPT_CHARS]
         current.confidence = (
             "high"
             if "high" in {current.confidence, record.confidence}

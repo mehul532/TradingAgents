@@ -11,6 +11,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+# One record holds every passage of its filing, so there has to be room for one on each topic.
+MAX_EXCERPT_CHARS = 2_000
+
 
 class DisclosureStatus(str, Enum):
     """How an operational finding relates to public disclosure."""
@@ -41,7 +44,7 @@ class EvidenceRecord(BaseModel):
     reporting_period: str | None = None
     retrieved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     ticker: str
-    short_excerpt: str = Field(default="", max_length=500)
+    short_excerpt: str = Field(default="", max_length=MAX_EXCERPT_CHARS)
     structured_value: Any | None = None
     unit: str | None = None
     confidence: Literal["low", "medium", "high"] = "medium"

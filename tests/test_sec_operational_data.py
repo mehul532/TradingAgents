@@ -3,7 +3,11 @@ from datetime import date
 from unittest.mock import Mock
 
 from tradingagents.dataflows.config import set_config
-from tradingagents.dataflows.sec_filings import _recent_filings, get_sec_operational_evidence
+from tradingagents.dataflows.sec_filings import (
+    _CATEGORY_TERMS,
+    _recent_filings,
+    get_sec_operational_evidence,
+)
 
 
 def _response(*, payload=None, text="", status=200):
@@ -52,3 +56,30 @@ def test_recent_filings_handles_missing_or_null_nested_payloads():
     assert _recent_filings({}, analysis_date, limit=4) == []
     assert _recent_filings({"filings": None}, analysis_date, limit=4) == []
     assert _recent_filings({"filings": {"recent": None}}, analysis_date, limit=4) == []
+
+
+def test_every_topic_found_in_one_filing_reaches_the_analyst(monkeypatch):
+    set_config({"sec_user_agent": "Test test@example.com", "operational_max_filings": 4})
+    sentences = [
+        f"Our {terms[0]} disclosure {'explains the figures in detail ' * 9}and ends with {category}."
+        for category, terms in _CATEGORY_TERMS.items()
+    ]
+
+    def fake_get(url, **kwargs):
+        if url.endswith("company_tickers.json"):
+            return _response(payload={"0": {"ticker": "TEST", "cik_str": 1234, "title": "Test"}})
+        if "submissions" in url:
+            recent = {
+                "accessionNumber": ["0000001234-24-000001"],
+                "filingDate": ["2024-03-01"],
+                "reportDate": ["2023-12-31"],
+                "form": ["10-K"],
+                "primaryDocument": ["test-10k.htm"],
+            }
+            return _response(payload={"filings": {"recent": recent}})
+        return _response(text=f"<html><body>{' '.join(sentences)}</body></html>")
+
+    monkeypatch.setattr("requests.get", fake_get)
+    records = json.loads(get_sec_operational_evidence("TEST", "2024-03-31"))["evidence_records"]
+    assert len(records) == 1
+    assert [c for c in _CATEGORY_TERMS if c not in records[0]["short_excerpt"]] == []
