@@ -16,7 +16,7 @@ from .models import (
     ValidationIssue,
     stable_evidence_id,
 )
-from .numbers import numbers_missing_from_evidence
+from .numbers import numbers_missing_from_evidence, states_a_number, value_and_unit
 
 
 def is_valid_source_url(url: str | None) -> bool:
@@ -125,13 +125,26 @@ def consolidate_evidence(records: list[EvidenceRecord]) -> list[EvidenceRecord]:
     return sorted(consolidated.values(), key=lambda item: item.evidence_id)
 
 
-def _has_conflicting_values(records: list[EvidenceRecord]) -> bool:
-    values = {
-        str(record.structured_value)
-        for record in records
-        if record.structured_value is not None
-    }
-    return len(values) > 1
+def _conflicts(records: list[EvidenceRecord]) -> list[list[EvidenceRecord]]:
+    """Return the groups of records that give one quantity different values."""
+    groups: dict[tuple[str, str, str], list[EvidenceRecord]] = defaultdict(list)
+    for record in records:
+        if record.structured_value is not None:
+            _, unit = value_and_unit(record)
+            groups[(record.claim_category, record.reporting_period or "", unit)].append(record)
+    return [
+        group for group in groups.values() if len({value_and_unit(record)[0] for record in group}) > 1
+    ]
+
+
+def _states_an_absence(claim: ClaimRecord) -> bool:
+    """Whether a claim says only that something was not disclosed, which no source can show."""
+    return (
+        claim.metadata.get("disclosure_status")
+        in {DisclosureStatus.NOT_DISCLOSED.value, DisclosureStatus.NOT_APPLICABLE.value}
+        and not claim.citation_ids
+        and not states_a_number(claim)
+    )
 
 
 def validate_citations(
@@ -221,6 +234,9 @@ def validate_citations(
     supported_high = 0
     unsupported_high = 0
     for claim in claims:
+        if _states_an_absence(claim):
+            claim.support_status = "not_disclosed"
+            continue
         resolved = [by_id[citation_id] for citation_id in claim.citation_ids if citation_id in by_id]
         missing = [citation_id for citation_id in claim.citation_ids if citation_id not in by_id]
         for citation_id in missing:
@@ -254,7 +270,7 @@ def validate_citations(
                     claim_id=claim.claim_id,
                 )
             )
-        elif _has_conflicting_values(usable):
+        elif _conflicts(usable):
             claim.support_status = "conflicting"
             issues.append(
                 ValidationIssue(
@@ -297,24 +313,15 @@ def validate_citations(
                 )
 
     # Surface category/period/unit conflicts even if a claim cited only one side.
-    groups: dict[tuple[str, str, str], list[EvidenceRecord]] = defaultdict(list)
-    for record in evidence:
-        key = (
-            record.claim_category,
-            record.reporting_period or "",
-            record.unit or "",
+    issues.extend(
+        ValidationIssue(
+            code="source_conflict",
+            severity="warning",
+            message="Sources disagree for the same category, period, and unit.",
+            evidence_id=records[0].evidence_id,
         )
-        groups[key].append(record)
-    for records in groups.values():
-        if len(records) > 1 and _has_conflicting_values(records):
-            issues.append(
-                ValidationIssue(
-                    code="source_conflict",
-                    severity="warning",
-                    message="Sources disagree for the same category, period, and unit.",
-                    evidence_id=records[0].evidence_id,
-                )
-            )
+        for records in _conflicts(evidence)
+    )
 
     return CitationValidationResult(
         valid=not any(issue.severity == "error" for issue in issues),

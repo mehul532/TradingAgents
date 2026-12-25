@@ -1,10 +1,15 @@
 from datetime import date
 
+import pytest
+
 from tradingagents.evidence import (
     ClaimRecord,
     EvidenceRecord,
+    OperationalFinding,
     consolidate_evidence,
+    finding_to_claim,
     prepare_evidence,
+    render_claim_text,
     stable_evidence_id,
     validate_citations,
 )
@@ -150,3 +155,53 @@ def test_numerical_claim_requires_unit_and_period():
         analysis_date=date(2024, 3, 31),
     )
     assert "incomplete_numerical_claim" in {issue.code for issue in result.issues}
+
+
+def test_saying_that_something_is_not_disclosed_needs_no_source():
+    finding = OperationalFinding(
+        finding="Backlog is not disclosed.",
+        claim_category="backlog_and_demand",
+        disclosure_status="Not disclosed",
+        materiality="high",
+    )
+    claim = finding_to_claim(finding)
+    result = validate_citations([], [claim], ticker="TEST", analysis_date=date(2024, 3, 31))
+    assert render_claim_text(claim.text, claim) == "Backlog is not disclosed."
+    assert result.valid
+    assert result.unsupported_high_materiality_claims == 0
+
+
+def test_a_number_marked_as_not_disclosed_still_needs_a_source():
+    finding = OperationalFinding(
+        finding="Backlog fell to $9 billion.",
+        claim_category="backlog_and_demand",
+        disclosure_status="Not disclosed",
+        materiality="high",
+    )
+    claim = finding_to_claim(finding)
+    result = validate_citations([], [claim], ticker="TEST", analysis_date=date(2024, 3, 31))
+    assert claim.support_status == "unsupported"
+    assert not result.valid
+
+
+@pytest.mark.parametrize(
+    ("other", "status"),
+    [
+        ({"structured_value": 125.0}, "supported"),
+        ({"structured_value": 0.125, "unit": "USD billion"}, "supported"),
+        ({"structured_value": 100, "reporting_period": "FY2022"}, "supported"),
+        ({"structured_value": 40, "unit": "percent of revenue"}, "supported"),
+        ({"structured_value": 120}, "conflicting"),
+    ],
+)
+def test_sources_conflict_only_on_the_same_quantity(other, status):
+    first = _evidence(structured_value=125, unit="USD million")
+    second = _evidence(
+        **{"source_url": "https://www.sec.gov/other", "unit": "USD million", **other}
+    )
+    evidence = prepare_evidence([first, second], date(2024, 3, 31))
+    claim = _claim([record.evidence_id for record in evidence])
+    result = validate_citations(evidence, [claim], ticker="TEST", analysis_date=date(2024, 3, 31))
+    assert claim.support_status == status
+    codes = {issue.code for issue in result.issues}
+    assert ("source_conflict" in codes) == (status == "conflicting")

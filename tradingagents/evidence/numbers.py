@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 from typing import NamedTuple
 
-from .models import ClaimRecord, EvidenceRecord
+from .models import ClaimRecord, EvidenceRecord, finite_number
 
 _SCALES = {
     **dict.fromkeys(("trillion", "tn", "t"), 12),
@@ -71,6 +71,15 @@ def states_a_number(claim: ClaimRecord) -> bool:
     return bool(_claim_quantities(claim))
 
 
+def value_and_unit(record: EvidenceRecord) -> tuple[Decimal | str, str]:
+    """Return a record's value with the scale worked in, and its unit without the scale."""
+    unit = " ".join(_UNIT_SCALE.sub(" ", record.unit or "").lower().split())
+    number = finite_number(record.structured_value)
+    if number is None:
+        return " ".join(str(record.structured_value).lower().split()), unit
+    return Decimal(str(number)).scaleb(_unit_exponent(record.unit)), unit
+
+
 def _claim_quantities(claim: ClaimRecord) -> list[_Quantity]:
     stated = claim.metadata.get("stated_value")
     quantities = _quantities(claim.text) + _quantities(str(stated or ""))
@@ -95,8 +104,9 @@ def _evidence_quantities(record: EvidenceRecord) -> list[_Quantity]:
             for quantity in quantities
             if not quantity.has_scale and not quantity.is_percent
         ]
-    if isinstance(record.structured_value, (int, float)):
-        quantities.append(_with_unit(record.structured_value, record.unit))
+    number = finite_number(record.structured_value)
+    if number is not None:
+        quantities.append(_with_unit(number, record.unit))
     elif record.structured_value is not None:
         quantities += _quantities(f"{record.structured_value} {record.unit or ''}")
     return quantities
@@ -121,10 +131,14 @@ def _quantities(text: str) -> list[_Quantity]:
     return found
 
 
+def _unit_exponent(unit: str | None) -> int:
+    scale = _UNIT_SCALE.search(unit or "")
+    return _SCALES[scale[1].lower()] if scale else 0
+
+
 def _with_unit(value: float, unit: str | None) -> _Quantity:
     unit = unit or ""
-    scale = _UNIT_SCALE.search(unit)
-    exponent = _SCALES[scale[1].lower()] if scale else 0
+    exponent = _unit_exponent(unit)
     number = abs(Decimal(str(value)))
     digits = format(number.normalize(), "f")
     return _Quantity(
@@ -132,7 +146,7 @@ def _with_unit(value: float, unit: str | None) -> _Quantity:
         value=number.scaleb(exponent),
         half_step=Decimal(5).scaleb(exponent - len(digits.partition(".")[2]) - 1),
         is_percent=bool(re.search(r"%|per\s?cent", unit, re.IGNORECASE)),
-        has_scale=scale is not None,
+        has_scale=exponent != 0,
     )
 
 

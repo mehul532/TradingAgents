@@ -75,7 +75,12 @@ class ClaimRecord(BaseModel):
     unit: str | None = None
     reporting_period: str | None = None
     support_status: Literal[
-        "supported", "unsupported", "conflicting", "unusable", "unverified_number"
+        "supported",
+        "unsupported",
+        "conflicting",
+        "unusable",
+        "unverified_number",
+        "not_disclosed",
     ] = "unsupported"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -146,7 +151,8 @@ def stable_claim_id(claim: ClaimRecord | dict[str, Any]) -> str:
     return f"CLM-{digest.upper()}"
 
 
-def _finite_number(value: float | str | None) -> float | None:
+def finite_number(value: Any) -> float | None:
+    """Return a number, or text that is only a number, as a float."""
     try:
         number = float(str(value).replace(",", ""))
     except ValueError:
@@ -156,7 +162,7 @@ def _finite_number(value: float | str | None) -> float | None:
 
 def finding_to_claim(finding: OperationalFinding) -> ClaimRecord:
     """Convert an analyst finding to the shared claim representation."""
-    numerical_value = _finite_number(finding.structured_value)
+    numerical_value = finite_number(finding.structured_value)
     metadata: dict[str, Any] = {"disclosure_status": finding.disclosure_status.value}
     if numerical_value is None and finding.structured_value is not None:
         metadata["stated_value"] = finding.structured_value
