@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Literal
@@ -70,9 +71,9 @@ class ClaimRecord(BaseModel):
     numerical_value: float | None = None
     unit: str | None = None
     reporting_period: str | None = None
-    support_status: Literal["supported", "unsupported", "conflicting", "unusable"] = (
-        "unsupported"
-    )
+    support_status: Literal[
+        "supported", "unsupported", "conflicting", "unusable", "unverified_number"
+    ] = "unsupported"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -142,13 +143,20 @@ def stable_claim_id(claim: ClaimRecord | dict[str, Any]) -> str:
     return f"CLM-{digest.upper()}"
 
 
+def _finite_number(value: float | str | None) -> float | None:
+    try:
+        number = float(str(value).replace(",", ""))
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def finding_to_claim(finding: OperationalFinding) -> ClaimRecord:
     """Convert an analyst finding to the shared claim representation."""
-    numerical_value = (
-        float(finding.structured_value)
-        if isinstance(finding.structured_value, (int, float))
-        else None
-    )
+    numerical_value = _finite_number(finding.structured_value)
+    metadata: dict[str, Any] = {"disclosure_status": finding.disclosure_status.value}
+    if numerical_value is None and finding.structured_value is not None:
+        metadata["stated_value"] = finding.structured_value
     claim = ClaimRecord(
         text=finding.finding,
         claim_category=finding.claim_category,
@@ -157,6 +165,7 @@ def finding_to_claim(finding: OperationalFinding) -> ClaimRecord:
         numerical_value=numerical_value,
         unit=finding.unit,
         reporting_period=finding.reporting_period,
+        metadata=metadata,
     )
     claim.claim_id = stable_claim_id(claim)
     return claim

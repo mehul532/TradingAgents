@@ -10,10 +10,12 @@ from urllib.parse import urlparse
 from .models import (
     CitationValidationResult,
     ClaimRecord,
+    DisclosureStatus,
     EvidenceRecord,
     ValidationIssue,
     stable_evidence_id,
 )
+from .numbers import numbers_missing_from_evidence
 
 
 def is_valid_source_url(url: str | None) -> bool:
@@ -238,7 +240,20 @@ def validate_citations(
             and is_valid_source_url(record.source_url)
             and company_name_matches(record, expected_company_name)
         ]
-        if _has_conflicting_values(usable):
+        missing_numbers = numbers_missing_from_evidence(claim, usable) if usable else []
+        if missing_numbers:
+            # A figure worked out from the source cannot be in it, so it needs a look, not a failure.
+            is_derived = claim.metadata.get("disclosure_status") == DisclosureStatus.DERIVABLE.value
+            claim.support_status = "unverified_number"
+            issues.append(
+                ValidationIssue(
+                    code="number_not_in_evidence",
+                    severity="warning" if is_derived else "error",
+                    message=f"Not in the cited evidence: {', '.join(missing_numbers)}.",
+                    claim_id=claim.claim_id,
+                )
+            )
+        elif _has_conflicting_values(usable):
             claim.support_status = "conflicting"
             issues.append(
                 ValidationIssue(
@@ -268,8 +283,9 @@ def validate_citations(
         if claim.materiality == "high":
             if claim.support_status in {"supported", "conflicting"}:
                 supported_high += 1
-            else:
-                unsupported_high += 1
+                continue
+            unsupported_high += 1
+            if claim.support_status != "unverified_number":
                 issues.append(
                     ValidationIssue(
                         code="unsupported_high_materiality_claim",
