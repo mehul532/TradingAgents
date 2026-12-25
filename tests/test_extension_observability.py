@@ -100,3 +100,31 @@ def test_external_dependency_is_optional(monkeypatch, tmp_path):
                 external_tracing_enabled=True,
             )
         )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "500 Server Error for url: https://api.stlouisfed.org/fred/series?series_id=GDP&api_key=SECRET12345&file_type=json",
+        "Max retries exceeded with url: /query?function=OVERVIEW&symbol=IBM&apikey=SECRET12345",
+        "400 for url: https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key=SECRET12345",
+        "headers={'x-api-key': 'SECRET12345', 'accept': '*/*'}",
+        '{"access_token": "SECRET12345"}',
+        "Authorization: Bearer SECRET12345",
+        "Incorrect API key provided: sk-proj-SECRET12345",
+        "API key not valid: AIzaSySECRET12345SECRET12345SECRET12345",
+    ],
+)
+def test_keys_inside_error_messages_are_redacted(tmp_path, text):
+    tracer = LocalJSONLTracer(tmp_path / "trace.jsonl", config=_config(tmp_path))
+    tracer.callback.on_tool_error(RuntimeError(text), run_id="tool-1")
+    written = (tmp_path / "trace.jsonl").read_text()
+    assert "SECRET12345" not in written
+    assert "[REDACTED]" in written
+
+
+def test_redaction_keeps_what_is_not_a_secret(tmp_path):
+    tracer = LocalJSONLTracer(tmp_path / "trace.jsonl", config=_config(tmp_path))
+    message = "404 for url: https://api.example.com/v1?symbol=IBM&keyword=backlog (max_tokens=500)"
+    tracer.callback.on_tool_error(RuntimeError(message), run_id="tool-1")
+    assert json.loads((tmp_path / "trace.jsonl").read_text())["error_message"] == message

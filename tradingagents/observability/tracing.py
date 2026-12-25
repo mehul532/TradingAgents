@@ -24,8 +24,14 @@ _SENSITIVE_KEY = re.compile(
     r"refresh.?token|cookie|credential|environment",
     re.IGNORECASE,
 )
+# FRED, Alpha Vantage and Gemini take the key in the URL, and requests repeats the URL in its errors.
 _SENSITIVE_VALUE = re.compile(
-    r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+|\bsk-[A-Za-z0-9_-]{8,}\b"
+    r"(bearer\s+"
+    r"|[?&]key="
+    r"|\b[\w-]*(?:api[_-]?key|token|secret|password)\b['\"]?\s*[:=]\s*['\"]?)"
+    r"[^\s&'\",}\]]+"
+    r"|\b(?:sk-|xai-|gsk_|lsv2_|AIza)[\w-]{8,}",
+    re.IGNORECASE,
 )
 
 

@@ -76,9 +76,14 @@ only when LangSmith has not already set that variable.
 By default, full prompts, tool inputs, tool outputs, and source documents are
 not stored. The tracer stores hashes and structural metadata. Keys containing
 API-key, authorization, secret, password, authentication-token, cookie,
-credential, or environment terms are redacted recursively, as are bearer
-tokens and common `sk-...` token strings. Token-usage counters remain visible
-because they do not contain credentials.
+credential, or environment terms are redacted recursively. So are keys inside
+text: bearer tokens, common key formats, and `api_key=...` in a URL, which FRED,
+Alpha Vantage and Gemini use and which `requests` repeats in its error messages.
+Token-usage counters remain visible because they do not contain credentials.
+
+All of this holds for the local trace only. LangSmith receives full prompts and
+outputs, without this redaction, unless you also set
+`LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true`.
 
 Verbose previews require explicit opt-in:
 
