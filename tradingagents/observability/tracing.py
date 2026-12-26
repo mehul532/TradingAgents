@@ -24,8 +24,14 @@ _SENSITIVE_KEY = re.compile(
     r"refresh.?token|cookie|credential|environment",
     re.IGNORECASE,
 )
+# FRED, Alpha Vantage and Gemini take the key in the URL, and requests repeats the URL in its errors.
 _SENSITIVE_VALUE = re.compile(
-    r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+|\bsk-[A-Za-z0-9_-]{8,}\b"
+    r"(bearer\s+"
+    r"|[?&]key="
+    r"|\b[\w-]*(?:api[_-]?key|token|secret|password)\b['\"]?\s*[:=]\s*['\"]?)"
+    r"[^\s&'\",}\]]+"
+    r"|\b(?:sk-|xai-|gsk_|lsv2_|AIza)[\w-]{8,}",
+    re.IGNORECASE,
 )
 
 
@@ -158,6 +164,7 @@ class TraceCallbackHandler(BaseCallbackHandler):
         self.default_model = str(config.get("quick_think_llm", ""))
         self.pricing = config.get("observability_pricing", {}) or {}
         self._started: dict[str, float] = {}
+        self._models: dict[str, str] = {}
         self._retry_counts: dict[str, int] = {}
 
     @staticmethod
@@ -184,15 +191,16 @@ class TraceCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> None:
         self._start(run_id)
+        # OpenAI names its model "model_name", Anthropic and Google "model".
+        params = kwargs.get("invocation_params") or {}
+        model = str(params.get("model_name") or params.get("model") or self.default_model)
+        self._models[str(run_id)] = model
         prompt_hash = hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()[:16]
         fields: dict[str, Any] = {
             "span_id": self._id(run_id),
             "parent_run_id": self._id(parent_run_id),
             "llm_provider": self.provider,
-            "model_identifier": kwargs.get("invocation_params", {}).get(
-                "model_name",
-                self.default_model,
-            ),
+            "model_identifier": model,
             "prompt_template_hash": prompt_hash,
         }
         if self.tracer.capture_content:
@@ -234,7 +242,7 @@ class TraceCallbackHandler(BaseCallbackHandler):
             usage = None
         tokens_in = usage.get("input_tokens") if usage else None
         tokens_out = usage.get("output_tokens") if usage else None
-        model = self.default_model
+        model = self._models.pop(str(run_id), self.default_model)
         estimated_cost = self._estimate_cost(model, tokens_in, tokens_out)
         self.tracer.record(
             "llm_end",
@@ -273,6 +281,7 @@ class TraceCallbackHandler(BaseCallbackHandler):
         parent_run_id: Any = None,
         **_: Any,
     ) -> None:
+        self._models.pop(str(run_id), None)
         self.tracer.record(
             "llm_error",
             span_id=self._id(run_id),

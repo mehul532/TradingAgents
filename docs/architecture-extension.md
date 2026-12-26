@@ -80,7 +80,8 @@ that information existed during a historical run.
 
 JSONL tracing depends only on the base package. External tracing uses
 LangSmith's native LangChain/LangGraph integration behind an optional extra.
-Content capture remains opt-in and all records are redacted.
+In the local trace, content capture is opt-in and every record is redacted.
+LangSmith receives full content.
 
 ### Separate deterministic and subjective evaluation
 

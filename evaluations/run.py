@@ -33,16 +33,16 @@ def run_evaluation(
         name = variant["name"]
         include_operational = bool(variant.get("include_operational", False))
         validation_enabled = bool(variant.get("citation_validation_enabled", False))
-        variants[name] = [
-            evaluate_case(case, analyst_included=include_operational) for case in cases
-        ]
-        if include_operational:
-            for case in cases:
-                _, report = render_fixture_output(
+        variants[name] = []
+        for case in cases:
+            output = None
+            if include_operational:
+                output, report = render_fixture_output(
                     case,
                     citation_validation_enabled=validation_enabled,
                 )
                 fixture_reports[f"{name}:{case['case_id']}"] = report
+            variants[name].append(evaluate_case(case, output))
 
     summaries = {name: aggregate_metrics(results) for name, results in variants.items()}
     payload = {
@@ -53,18 +53,11 @@ def run_evaluation(
         "summaries": summaries,
         "model_assisted_results": [],
         "fixture_reports": fixture_reports,
-        "output_file_validity": 0.0,
     }
     selected_output = output_dir or config.get("output_dir", "evaluation-results/smoke")
     paths = write_results(payload, selected_output)
     if not validate_output_files(paths):
         raise RuntimeError("Generated evaluation output failed structural validation.")
-    payload["output_file_validity"] = 1.0
-    for summary in payload["summaries"].values():
-        summary["output_file_validity"] = 1.0
-    paths = write_results(payload, selected_output)
-    if not validate_output_files(paths):
-        raise RuntimeError("Final evaluation output failed structural validation.")
     return payload, paths
 
 

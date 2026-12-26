@@ -223,12 +223,17 @@ def render_operational_report(output: OperationalSignalsOutput) -> str:
     if not assessment.limitations:
         lines.append("- Operational disclosures may be incomplete or company-specific.")
     result = output.citation_validation
+    was_checked = result.checked_claims == len(output.claims)
+    verdict = result.valid if was_checked else "not checked, because citation validation is off"
     lines.extend(
         [
             "",
             "## Citation validation",
             "",
-            f"- **Valid:** {result.valid}",
+            "The findings are checked. The overall signal and the conclusion are the model's own "
+            "words and are not checked.",
+            "",
+            f"- **Valid:** {verdict}",
             f"- **Claims checked:** {result.checked_claims}",
             f"- **Evidence records checked:** {result.checked_evidence}",
             f"- **Unsupported high-materiality claims:** "

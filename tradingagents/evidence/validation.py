@@ -8,12 +8,15 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .models import (
+    MAX_EXCERPT_CHARS,
     CitationValidationResult,
     ClaimRecord,
+    DisclosureStatus,
     EvidenceRecord,
     ValidationIssue,
     stable_evidence_id,
 )
+from .numbers import numbers_missing_from_evidence, states_a_number, value_and_unit
 
 
 def is_valid_source_url(url: str | None) -> bool:
@@ -104,7 +107,7 @@ def consolidate_evidence(records: list[EvidenceRecord]) -> list[EvidenceRecord]:
             for text in (current.short_excerpt, record.short_excerpt)
             if text
         ]
-        current.short_excerpt = " / ".join(dict.fromkeys(excerpts))[:500]
+        current.short_excerpt = " / ".join(dict.fromkeys(excerpts))[:MAX_EXCERPT_CHARS]
         current.confidence = (
             "high"
             if "high" in {current.confidence, record.confidence}
@@ -122,13 +125,26 @@ def consolidate_evidence(records: list[EvidenceRecord]) -> list[EvidenceRecord]:
     return sorted(consolidated.values(), key=lambda item: item.evidence_id)
 
 
-def _has_conflicting_values(records: list[EvidenceRecord]) -> bool:
-    values = {
-        str(record.structured_value)
-        for record in records
-        if record.structured_value is not None
-    }
-    return len(values) > 1
+def _conflicts(records: list[EvidenceRecord]) -> list[list[EvidenceRecord]]:
+    """Return the groups of records that give one quantity different values."""
+    groups: dict[tuple[str, str, str], list[EvidenceRecord]] = defaultdict(list)
+    for record in records:
+        if record.structured_value is not None:
+            _, unit = value_and_unit(record)
+            groups[(record.claim_category, record.reporting_period or "", unit)].append(record)
+    return [
+        group for group in groups.values() if len({value_and_unit(record)[0] for record in group}) > 1
+    ]
+
+
+def _states_an_absence(claim: ClaimRecord) -> bool:
+    """Whether a claim says only that something was not disclosed, which no source can show."""
+    return (
+        claim.metadata.get("disclosure_status")
+        in {DisclosureStatus.NOT_DISCLOSED.value, DisclosureStatus.NOT_APPLICABLE.value}
+        and not claim.citation_ids
+        and not states_a_number(claim)
+    )
 
 
 def validate_citations(
@@ -218,6 +234,9 @@ def validate_citations(
     supported_high = 0
     unsupported_high = 0
     for claim in claims:
+        if _states_an_absence(claim):
+            claim.support_status = "not_disclosed"
+            continue
         resolved = [by_id[citation_id] for citation_id in claim.citation_ids if citation_id in by_id]
         missing = [citation_id for citation_id in claim.citation_ids if citation_id not in by_id]
         for citation_id in missing:
@@ -238,7 +257,20 @@ def validate_citations(
             and is_valid_source_url(record.source_url)
             and company_name_matches(record, expected_company_name)
         ]
-        if _has_conflicting_values(usable):
+        missing_numbers = numbers_missing_from_evidence(claim, usable) if usable else []
+        if missing_numbers:
+            # A figure worked out from the source cannot be in it, so it needs a look, not a failure.
+            is_derived = claim.metadata.get("disclosure_status") == DisclosureStatus.DERIVABLE.value
+            claim.support_status = "unverified_number"
+            issues.append(
+                ValidationIssue(
+                    code="number_not_in_evidence",
+                    severity="warning" if is_derived else "error",
+                    message=f"Not in the cited evidence: {', '.join(missing_numbers)}.",
+                    claim_id=claim.claim_id,
+                )
+            )
+        elif _conflicts(usable):
             claim.support_status = "conflicting"
             issues.append(
                 ValidationIssue(
@@ -268,8 +300,9 @@ def validate_citations(
         if claim.materiality == "high":
             if claim.support_status in {"supported", "conflicting"}:
                 supported_high += 1
-            else:
-                unsupported_high += 1
+                continue
+            unsupported_high += 1
+            if claim.support_status != "unverified_number":
                 issues.append(
                     ValidationIssue(
                         code="unsupported_high_materiality_claim",
@@ -280,24 +313,15 @@ def validate_citations(
                 )
 
     # Surface category/period/unit conflicts even if a claim cited only one side.
-    groups: dict[tuple[str, str, str], list[EvidenceRecord]] = defaultdict(list)
-    for record in evidence:
-        key = (
-            record.claim_category,
-            record.reporting_period or "",
-            record.unit or "",
+    issues.extend(
+        ValidationIssue(
+            code="source_conflict",
+            severity="warning",
+            message="Sources disagree for the same category, period, and unit.",
+            evidence_id=records[0].evidence_id,
         )
-        groups[key].append(record)
-    for records in groups.values():
-        if len(records) > 1 and _has_conflicting_values(records):
-            issues.append(
-                ValidationIssue(
-                    code="source_conflict",
-                    severity="warning",
-                    message="Sources disagree for the same category, period, and unit.",
-                    evidence_id=records[0].evidence_id,
-                )
-            )
+        for records in _conflicts(evidence)
+    )
 
     return CitationValidationResult(
         valid=not any(issue.severity == "error" for issue in issues),

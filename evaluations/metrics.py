@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from tradingagents.agents.schemas import OperationalSignalsOutput
 from tradingagents.evidence import (
     ClaimRecord,
     EvidenceRecord,
@@ -15,6 +16,8 @@ from tradingagents.evidence import (
     validate_citations,
 )
 from tradingagents.graph.checkpointer import thread_id
+
+_SOUND = {"supported", "not_disclosed"}
 
 
 def _resolve_records_and_claims(
@@ -53,8 +56,14 @@ def _resolve_records_and_claims(
     return raw_records, consolidated, claims
 
 
-def evaluate_case(case: dict[str, Any], *, analyst_included: bool) -> dict[str, Any]:
-    """Calculate deterministic metrics for one fixture case."""
+def evaluate_case(
+    case: dict[str, Any], output: OperationalSignalsOutput | None
+) -> dict[str, Any]:
+    """Calculate deterministic metrics for one fixture case.
+
+    ``output`` is what the variant reports. Without a report there is no evidence to
+    score, so those metrics are None.
+    """
     raw_records, evidence, claims = _resolve_records_and_claims(case)
     validation = validate_citations(
         evidence,
@@ -91,10 +100,7 @@ def evaluate_case(case: dict[str, Any], *, analyst_included: bool) -> dict[str, 
         "analysts=market|debate=1|risk=1|asset=stock",
     )
 
-    return {
-        "case_id": case["case_id"],
-        "ticker": case["ticker"],
-        "structured_output_validity": 1.0,
+    evidence_metrics = {
         "citation_coverage": len(cited_material) / len(material_claims) if material_claims else 1.0,
         "citation_existence": len(existing_citations) / len(citations) if citations else 1.0,
         "temporal_validity": len(date_valid) / len(raw_records) if raw_records else 1.0,
@@ -111,15 +117,15 @@ def evaluate_case(case: dict[str, Any], *, analyst_included: bool) -> dict[str, 
         "missing_data_disclosure_rate": (
             1.0 if not missing_needed or missing_disclosed else 0.0
         ),
-        "graph_completion": 1.0,
-        "analyst_inclusion": 1.0 if analyst_included else 0.0,
         "tool_failure_handling": (
             1.0
             if not case.get("retrieval_failures") or missing_disclosed
             else 0.0
         ),
-        "checkpoint_resume_compatibility": (
-            1.0 if same_signature == repeat_signature != different_signature else 0.0
+        # Claims that the checker faults and that this report still prints without a label.
+        "unlabelled_problem_claims": sum(
+            claim.support_status not in _SOUND and shown.support_status in _SOUND
+            for claim, shown in zip(claims, output.claims if output else claims, strict=True)
         ),
         "validation_valid": validation.valid,
         "validation_issues": [issue.model_dump(mode="json") for issue in validation.issues],
@@ -127,33 +133,38 @@ def evaluate_case(case: dict[str, Any], *, analyst_included: bool) -> dict[str, 
         "consolidated_evidence_count": len(evidence),
         "claim_count": len(claims),
     }
+    return {
+        "case_id": case["case_id"],
+        "ticker": case["ticker"],
+        "checkpoint_resume_compatibility": (
+            1.0 if same_signature == repeat_signature != different_signature else 0.0
+        ),
+        **(evidence_metrics if output else dict.fromkeys(evidence_metrics)),
+    }
 
 
-def aggregate_metrics(results: list[dict[str, Any]]) -> dict[str, float]:
+def aggregate_metrics(results: list[dict[str, Any]]) -> dict[str, float | None]:
     """Aggregate numeric deterministic metrics with transparent means/sums."""
     mean_keys = (
-        "structured_output_validity",
         "citation_coverage",
         "citation_existence",
         "temporal_validity",
         "ticker_identity_correctness",
         "duplicate_evidence_rate",
         "missing_data_disclosure_rate",
-        "graph_completion",
-        "analyst_inclusion",
         "tool_failure_handling",
         "checkpoint_resume_compatibility",
     )
-    aggregate = {
-        key: sum(float(result[key]) for result in results) / len(results)
-        for key in mean_keys
-    }
-    aggregate["lookahead_violations"] = float(
-        sum(int(result["lookahead_violations"]) for result in results)
+    sum_keys = (
+        "lookahead_violations",
+        "unsupported_high_materiality_claims",
+        "unlabelled_problem_claims",
     )
-    aggregate["unsupported_high_materiality_claims"] = float(
-        sum(int(result["unsupported_high_materiality_claims"]) for result in results)
-    )
+    aggregate: dict[str, float | None] = {}
+    for key in (*mean_keys, *sum_keys):
+        values = [float(result[key]) for result in results if result[key] is not None]
+        total = sum(values) if values else None
+        aggregate[key] = total / len(values) if total is not None and key in mean_keys else total
     return aggregate
 
 

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+# One record holds every passage of its filing, so there has to be room for one on each topic.
+MAX_EXCERPT_CHARS = 2_000
 
 
 class DisclosureStatus(str, Enum):
@@ -40,7 +44,7 @@ class EvidenceRecord(BaseModel):
     reporting_period: str | None = None
     retrieved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     ticker: str
-    short_excerpt: str = Field(default="", max_length=500)
+    short_excerpt: str = Field(default="", max_length=MAX_EXCERPT_CHARS)
     structured_value: Any | None = None
     unit: str | None = None
     confidence: Literal["low", "medium", "high"] = "medium"
@@ -70,9 +74,14 @@ class ClaimRecord(BaseModel):
     numerical_value: float | None = None
     unit: str | None = None
     reporting_period: str | None = None
-    support_status: Literal["supported", "unsupported", "conflicting", "unusable"] = (
-        "unsupported"
-    )
+    support_status: Literal[
+        "supported",
+        "unsupported",
+        "conflicting",
+        "unusable",
+        "unverified_number",
+        "not_disclosed",
+    ] = "unsupported"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -142,13 +151,21 @@ def stable_claim_id(claim: ClaimRecord | dict[str, Any]) -> str:
     return f"CLM-{digest.upper()}"
 
 
+def finite_number(value: Any) -> float | None:
+    """Return a number, or text that is only a number, as a float."""
+    try:
+        number = float(str(value).replace(",", ""))
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def finding_to_claim(finding: OperationalFinding) -> ClaimRecord:
     """Convert an analyst finding to the shared claim representation."""
-    numerical_value = (
-        float(finding.structured_value)
-        if isinstance(finding.structured_value, (int, float))
-        else None
-    )
+    numerical_value = finite_number(finding.structured_value)
+    metadata: dict[str, Any] = {"disclosure_status": finding.disclosure_status.value}
+    if numerical_value is None and finding.structured_value is not None:
+        metadata["stated_value"] = finding.structured_value
     claim = ClaimRecord(
         text=finding.finding,
         claim_category=finding.claim_category,
@@ -157,6 +174,7 @@ def finding_to_claim(finding: OperationalFinding) -> ClaimRecord:
         numerical_value=numerical_value,
         unit=finding.unit,
         reporting_period=finding.reporting_period,
+        metadata=metadata,
     )
     claim.claim_id = stable_claim_id(claim)
     return claim

@@ -289,6 +289,48 @@
       "retrieval_failures": ["SyntheticProviderError" ]
     },
     {
+      "case_id": "synthetic_wrong_number",
+      "ticker": "SNUM",
+      "company_name": "Synthetic Wrong Number Corp",
+      "analysis_date": "2024-03-31",
+      "evidence_records": [
+        {
+          "claim_category": "backlog_and_demand",
+          "source_type": "synthetic_sec_filing",
+          "source_title": "SNUM FY2023 filing fixture",
+          "source_url": "https://fixtures.example.test/snum/fy2023",
+          "publisher": "Synthetic SEC Fixture",
+          "publication_date": "2024-02-20",
+          "filing_date": "2024-02-20",
+          "reporting_period": "FY2023",
+          "ticker": "SNUM",
+          "short_excerpt": "Synthetic backlog was 9 billion in test currency.",
+          "confidence": "high",
+          "is_primary_source": true,
+          "metadata": {
+            "fixture_ref": "small_backlog",
+            "company_name": "Synthetic Wrong Number Corp",
+            "synthetic": true
+          }
+        }
+      ],
+      "claims": [
+        {
+          "text": "Synthetic backlog was 90 billion in test currency for FY2023.",
+          "claim_category": "backlog_and_demand",
+          "materiality": "high",
+          "citation_refs": ["small_backlog"],
+          "numerical_value": 90,
+          "unit": "USD billion",
+          "reporting_period": "FY2023",
+          "signal": "Positive",
+          "disclosure_status": "Reported"
+        }
+      ],
+      "missing_or_unavailable_information": [],
+      "retrieval_failures": []
+    },
+    {
       "case_id": "synthetic_duplicate_evidence",
       "ticker": "SDUP",
       "company_name": "Synthetic Duplicate Evidence Corp",

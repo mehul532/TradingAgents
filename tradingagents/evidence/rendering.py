@@ -16,6 +16,8 @@ def render_claim_text(text: str, claim: ClaimRecord | None = None) -> str:
         suffix = " **[Unsupported claim]**"
     elif claim.support_status == "unusable":
         suffix = " **[Citations unusable for the analysis date]**"
+    elif claim.support_status == "unverified_number":
+        suffix = " **[Number not found in the cited source]**"
     elif claim.support_status == "conflicting":
         suffix = " **[Conflicting sources]**"
     else:

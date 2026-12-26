@@ -64,9 +64,9 @@ export TRADINGAGENTS_SEC_USER_AGENT="Your Name your-email@example.com"
 `None`; `TRADINGAGENTS_OPERATIONAL_FIXTURE_PATH` may point offline mode at a
 compatible local synthetic dataset.
 
-The provider resolves the ticker through SEC company metadata, selects recent
-10-K, 10-Q, and 8-K filings whose filing date is on or before the analysis date,
-and extracts short keyword-matched operational passages. It does not infer a
+The provider resolves the ticker through SEC company metadata. Among filings dated on
+or before the analysis date, it takes the latest 10-K and 10-Q, then the newest other
+10-K, 10-Q, and 8-K filings, and extracts short keyword-matched operational passages. It does not infer a
 number or claim that a filing does not state.
 
 Only the recent filing index is currently inspected; older filing-index pages
@@ -113,9 +113,15 @@ TRADINGAGENTS_STRICT_TEMPORAL_GROUNDING=true
 `CitationValidationResult`. The LLM receives only deterministic evidence IDs;
 it does not create or edit source records.
 
+The validator checks that a cited source exists, belongs to the company, was public by
+the analysis date and has a URL, and that every number in the claim is in the cited
+evidence. It does not check whether a number belongs to the right metric, period or
+direction, or whether the sentence follows from its source. The overall signal and the
+conclusion are not checked at all, and the report says so.
+
 Reports use inline IDs such as `[EVID-2F4A...]` and end with a deduplicated
 Sources section. Invalid, missing, future-dated, wrong-company, or conflicting
-support is labeled in the report and retained in machine-readable validation
+support, and a number that the source does not hold, is labeled in the report and retained in machine-readable validation
 state.
 
 The following optional graph-state keys are added:

@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from tradingagents.observability import (
     LocalJSONLTracer,
@@ -100,3 +101,53 @@ def test_external_dependency_is_optional(monkeypatch, tmp_path):
                 external_tracing_enabled=True,
             )
         )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "500 Server Error for url: https://api.stlouisfed.org/fred/series?series_id=GDP&api_key=SECRET12345&file_type=json",
+        "Max retries exceeded with url: /query?function=OVERVIEW&symbol=IBM&apikey=SECRET12345",
+        "400 for url: https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key=SECRET12345",
+        "headers={'x-api-key': 'SECRET12345', 'accept': '*/*'}",
+        '{"access_token": "SECRET12345"}',
+        "Authorization: Bearer SECRET12345",
+        "Incorrect API key provided: sk-proj-SECRET12345",
+        "API key not valid: AIzaSySECRET12345SECRET12345SECRET12345",
+    ],
+)
+def test_keys_inside_error_messages_are_redacted(tmp_path, text):
+    tracer = LocalJSONLTracer(tmp_path / "trace.jsonl", config=_config(tmp_path))
+    tracer.callback.on_tool_error(RuntimeError(text), run_id="tool-1")
+    written = (tmp_path / "trace.jsonl").read_text()
+    assert "SECRET12345" not in written
+    assert "[REDACTED]" in written
+
+
+def test_redaction_keeps_what_is_not_a_secret(tmp_path):
+    tracer = LocalJSONLTracer(tmp_path / "trace.jsonl", config=_config(tmp_path))
+    message = "404 for url: https://api.example.com/v1?symbol=IBM&keyword=backlog (max_tokens=500)"
+    tracer.callback.on_tool_error(RuntimeError(message), run_id="tool-1")
+    assert json.loads((tmp_path / "trace.jsonl").read_text())["error_message"] == message
+
+
+@pytest.mark.parametrize("name_field", ["model_name", "model"])
+def test_calls_are_recorded_and_priced_under_the_model_that_ran(tmp_path, name_field):
+    pricing = {
+        "test-model": {"input_per_million": 1, "output_per_million": 1},
+        "deep-model": {"input_per_million": 10, "output_per_million": 10},
+    }
+    tracer = LocalJSONLTracer(
+        tmp_path / "trace.jsonl", config=_config(tmp_path, observability_pricing=pricing)
+    )
+    message = AIMessage(
+        "", usage_metadata={"input_tokens": 500_000, "output_tokens": 500_000, "total_tokens": 1_000_000}
+    )
+    response = SimpleNamespace(generations=[[SimpleNamespace(message=message)]])
+    tracer.callback.on_llm_start({}, ["p"], run_id="1", invocation_params={name_field: "deep-model"})
+    tracer.callback.on_llm_start({}, ["p"], run_id="2")
+    tracer.callback.on_llm_end(response, run_id="1")
+    tracer.callback.on_llm_end(response, run_id="2")
+    records = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()]
+    assert [r["model_identifier"] for r in records[:2]] == ["deep-model", "test-model"]
+    assert [r["estimated_cost"] for r in records[2:]] == [10, 1]
